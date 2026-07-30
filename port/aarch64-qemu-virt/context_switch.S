@@ -154,11 +154,11 @@ os_irq_handler_asm:
 
     get_cpu x9
     ldr     x2, [x9, #CPU_current]
-    cbz     x2, 1f
+    cbz     x2, irq_from_idle
+
+    /* Preempted a task: park frame on task stack, run handler on IRQ stack. */
     mov     x3, sp
     str     x3, [x2, #TASK_stack_top]
-1:
-
     add     x3, x9, #CPU_irq_stack
     add     x3, x3, #IRQ_STACK_SIZE
     mov     sp, x3
@@ -167,32 +167,25 @@ os_irq_handler_asm:
 
     get_cpu x9
     ldr     x0, [x9, #CPU_current]
-    cbz     x0, irq_return_idle
+    cbz     x0, yield_to_idle
     ldr     x1, [x0, #TASK_stack_top]
     mov     sp, x1
     b       restore_full_frame
 
-irq_return_idle:
-    add     x3, x9, #CPU_irq_stack
-    add     sp, x3, #IRQ_STACK_SIZE
-    ldp     x0, x1, [sp], #16
-    ldp     x29, x30, [sp], #16
-    ldp     x27, x28, [sp], #16
-    ldp     x25, x26, [sp], #16
-    ldp     x23, x24, [sp], #16
-    ldp     x21, x22, [sp], #16
-    ldp     x19, x20, [sp], #16
-    ldp     x18, xzr, [sp], #16
-    ldp     x16, x17, [sp], #16
-    ldp     x14, x15, [sp], #16
-    ldp     x12, x13, [sp], #16
-    ldp     x10, x11, [sp], #16
-    ldp     x8, x9, [sp], #16
-    ldp     x6, x7, [sp], #16
-    ldp     x4, x5, [sp], #16
-    ldp     x2, x3, [sp], #16
-    ldp     x0, x1, [sp], #16
-    eret
+irq_from_idle:
+    /*
+     * Idle already uses the IRQ stack; the saved frame is under SP.
+     * Do not reset SP to the stack top — that discards the frame and
+     * makes irq_return_idle eret with a garbage ELR.
+     */
+    bl      os_irq_handler
+
+    get_cpu x9
+    ldr     x0, [x9, #CPU_current]
+    cbz     x0, restore_full_frame
+    ldr     x1, [x0, #TASK_stack_top]
+    mov     sp, x1
+    b       restore_full_frame
 
 restore_full_frame:
     ldp     x0, x1, [sp], #16
