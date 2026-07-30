@@ -126,10 +126,11 @@ os_irq_handler_asm:
     get_cpu r9
     ldr     r0, [r9, #CPU_current]
     cmp     r0, #0
-    beq     1f
+    beq     irq_from_idle
+
+    /* Preempted a task: park frame on task stack, run handler on IRQ stack. */
     mov     r1, sp
     str     r1, [r0, #TASK_stack_top]
-1:
     add     r3, r9, #CPU_irq_stack
     add     sp, r3, #IRQ_STACK_SIZE
 
@@ -138,17 +139,23 @@ os_irq_handler_asm:
     get_cpu r9
     ldr     r0, [r9, #CPU_current]
     cmp     r0, #0
-    beq     irq_return_idle
+    beq     yield_to_idle
     ldr     sp, [r0, #TASK_stack_top]
     b       restore_full_frame
 
-irq_return_idle:
-    add     r3, r9, #CPU_irq_stack
-    add     sp, r3, #IRQ_STACK_SIZE
-    ldmfd   sp!, {r0}
-    msr     spsr_cxsf, r0
-    ldmfd   sp!, {r0-r12, lr}
-    movs    pc, lr
+irq_from_idle:
+    /*
+     * Idle already uses the IRQ stack; the saved frame is under SP.
+     * Do not reset SP to the stack top — that discards the frame.
+     */
+    bl      os_irq_handler
+
+    get_cpu r9
+    ldr     r0, [r9, #CPU_current]
+    cmp     r0, #0
+    beq     restore_full_frame
+    ldr     sp, [r0, #TASK_stack_top]
+    b       restore_full_frame
 
 restore_full_frame:
     ldmfd   sp!, {r0}
