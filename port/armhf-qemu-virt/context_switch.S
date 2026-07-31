@@ -13,7 +13,6 @@
     .extern os_schedule
     .extern os_irq_handler
     .extern os_panic
-    .extern port_timer_start
 
     .global os_cpu_wfi
     .global os_yield
@@ -73,17 +72,14 @@ task_trampoline:
 
 os_start_first_task:
     get_cpu r9
-    ldr     r10, [r9, #CPU_id]
-    cmp     r10, #0
-    bne     1f
-    bl      port_timer_start
-1:
     ldr     r0, [r9, #CPU_current]
     ldr     sp, [r0, #TASK_stack_top]
-    cpsie   i
+    /* IRQs stay masked; movs pc applies CPSR_TASK (IRQs on). */
     b       restore_full_frame
 
 os_yield:
+    /* Mask IRQs until exception return — a nested IRQ would overwrite stack_top. */
+    cpsid   i
     mov     r0, lr
     stmfd   sp!, {r0-r12, lr}
     mov     r0, #CPSR_TASK
@@ -104,6 +100,7 @@ os_yield:
     b       restore_full_frame
 
 yield_to_idle:
+    cpsid   i
     bl      os_schedule
     get_cpu r9
     ldr     r0, [r9, #CPU_current]
@@ -114,8 +111,19 @@ yield_to_idle:
 2:
     add     r3, r9, #CPU_irq_stack
     add     sp, r3, #IRQ_STACK_SIZE
+    cpsie   i
     wfe
     b       yield_to_idle
+
+/* Leave IRQ context so idle runs with IRQs enabled. */
+irq_enter_idle:
+    get_cpu r9
+    add     r3, r9, #CPU_irq_stack
+    add     sp, r3, #IRQ_STACK_SIZE
+    mov     r0, #CPSR_TASK
+    msr     spsr_cxsf, r0
+    ldr     lr, =yield_to_idle
+    movs    pc, lr
 
 os_irq_handler_asm:
     sub     r0, lr, #4
@@ -139,7 +147,7 @@ os_irq_handler_asm:
     get_cpu r9
     ldr     r0, [r9, #CPU_current]
     cmp     r0, #0
-    beq     yield_to_idle
+    beq     irq_enter_idle
     ldr     sp, [r0, #TASK_stack_top]
     b       restore_full_frame
 
@@ -161,7 +169,8 @@ restore_full_frame:
     ldmfd   sp!, {r0}
     msr     spsr_cxsf, r0
     ldmfd   sp!, {r0-r12, lr}
-    mov     pc, r0
+    mov     lr, r0
+    movs    pc, lr
 
 os_cpu_wfi:
     get_cpu r9

@@ -67,15 +67,16 @@ void os_secondary_cpu_main(void)
 
 void os_cpu_enter_scheduler(void)
 {
-    port_irq_enable();
-
     for (;;) {
+        /* Keep IRQs masked across schedule + first restore (eret re-enables). */
+        os_critical_enter();
         os_schedule();
 
         if (os_cpu_current() != NULL) {
             os_start_first_task();
         }
 
+        os_critical_exit();
         os_cpu_wfi();
     }
 }
