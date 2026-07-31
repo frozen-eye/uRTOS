@@ -365,6 +365,9 @@ void os_kernel_start(void)
         os_secondary_cpu_main();
     }
 
+    /* Arm the tick before secondaries run; IRQs still masked here. */
+    port_timer_start();
+
     os_smp_boot_secondaries();
 
     port_uart_puts("[kernel] scheduler started (SMP)\n");
@@ -404,11 +407,17 @@ void os_task_delay(uint32_t ms)
 
     uint64_t wake = os_tick_read() + ticks;
 
+    /*
+     * Keep IRQs masked from the BLOCKED publish through os_yield's
+     * context save. Enabling before yield lets a nested IRQ overwrite
+     * stack_top before the voluntary frame exists.
+     * os_yield returns via eret with SPSR_EL1_TASK (IRQs on).
+     */
     os_critical_enter();
+    os_spinlock_acquire(&os_sched_lock);
     self->wake_tick = wake;
     self->state = OS_TASK_BLOCKED;
     self->run_cpu = -1;
-    os_critical_exit();
-
+    os_spinlock_release(&os_sched_lock);
     os_yield();
 }

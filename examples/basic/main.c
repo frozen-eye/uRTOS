@@ -74,6 +74,7 @@ static void task_a(void *arg)
         print_ms();
         port_uart_puts("task A: alive\n");
         os_task_delay(1000);
+        port_uart_puts("task A: done\n");
     }
 }
 
@@ -84,6 +85,7 @@ static void task_b(void *arg)
         print_ms();
         port_uart_puts("task B: alive\n");
         os_task_delay(500);
+        port_uart_puts("task B: done\n");
     }
 }
 

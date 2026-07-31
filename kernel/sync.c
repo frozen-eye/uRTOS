@@ -60,10 +60,12 @@ static void task_prepare_block(os_task_t *self)
 
 static void task_wake(os_task_t *task)
 {
+    os_critical_enter();
     os_spinlock_acquire(&os_sched_lock);
     task->state = OS_TASK_READY;
     task->run_cpu = -1;
     os_spinlock_release(&os_sched_lock);
+    os_critical_exit();
 }
 
 static void schedule_after_wake(void)
@@ -127,6 +129,7 @@ void os_mutex_lock(os_mutex_t *mutex)
         }
 
         wait_enqueue(&mutex->wait_head, &mutex->wait_tail, self);
+        os_critical_enter();
         task_prepare_block(self);
         os_spinlock_release(sl);
         os_yield();
@@ -200,6 +203,7 @@ void os_sem_wait(os_sem_t *sem)
         }
 
         wait_enqueue(&sem->wait_head, &sem->wait_tail, self);
+        os_critical_enter();
         task_prepare_block(self);
         os_spinlock_release(sl);
         os_yield();
